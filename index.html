@@ -1,0 +1,160 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<meta name="theme-color" content="#0d1330">
+<title>합격자 발표</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+html{background:#0d1330}
+body{font-family:"Pretendard",-apple-system,"Apple SD Gothic Neo","Noto Sans KR","Malgun Gothic",sans-serif;color:#eef0fb;min-height:100vh;min-height:100dvh;display:flex;align-items:center;justify-content:center;word-break:keep-all;
+ padding:max(20px,env(safe-area-inset-top)) 18px max(20px,env(safe-area-inset-bottom));
+ background:radial-gradient(120% 70% at 50% 0,#2b3672 0,#161d44 45%,#0d1330 100%)}
+.card{width:100%;max-width:400px;background:#ffffff0f;border:1px solid #ffffff22;border-radius:28px;padding:36px 24px 30px;box-shadow:0 30px 60px #0006;backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);text-align:center}
+.eyebrow{font-size:12px;letter-spacing:.35em;color:#e7c66b;font-weight:700}
+h1{font-size:28px;letter-spacing:-.5px;margin:6px 0 4px}
+.sub{color:#b4bade;font-size:14px}
+form{margin-top:26px;text-align:left}
+label{display:block;font-size:13px;color:#b4bade;margin:14px 4px 6px}
+input{width:100%;font:inherit;font-size:17px;color:#fff;background:#0a0f2999;border:1.5px solid #ffffff26;border-radius:14px;padding:15px 16px;outline:none}
+input:focus{border-color:#e7c66b;box-shadow:0 0 0 3px #e7c66b33}
+input::placeholder{color:#6d749c}
+button{width:100%;font:inherit;font-size:17px;font-weight:800;cursor:pointer;border:0;border-radius:14px;padding:16px;margin-top:22px;color:#2a1f03;background:linear-gradient(135deg,#f7dd8c,#d9ac44)}
+button:active{transform:scale(.98)}
+button:disabled{opacity:.6}
+button:focus-visible{outline:3px solid #fff}
+button.ghost{background:none;color:#eef0fb;border:1.5px solid #ffffff33;margin-top:10px}
+.msg{min-height:22px;margin-top:12px;font-size:14px;color:#ffb4b4;text-align:center}
+.hidden{display:none!important}
+#result{animation:pop .5s cubic-bezier(.2,1.4,.4,1)}
+@keyframes pop{from{opacity:0;transform:scale(.85)}}
+.icon{font-size:64px;line-height:1.2}
+.who{margin-top:8px;color:#b4bade}
+.verdict{font-size:48px;font-weight:900;margin:6px 0;letter-spacing:2px}
+.pass .verdict{background:linear-gradient(135deg,#fff3c4,#e7b94a);-webkit-background-clip:text;background-clip:text;color:transparent}
+.fail .verdict{color:#c9cdee}
+.note{font-size:15px;color:#d5d9f5;margin-bottom:6px}
+canvas{position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:9}
+</style>
+</head>
+<body>
+<main class="card">
+  <p class="eyebrow">RESULT</p>
+  <h1>합격 여부 조회</h1>
+  <p class="sub" id="sub">학번과 이름을 입력해 주세요</p>
+
+  <form id="form" autocomplete="off">
+    <label for="sid">학번 (5자리)</label>
+    <input id="sid" inputmode="numeric" maxlength="5" placeholder="예) 10000">
+    <label for="name">이름</label>
+    <input id="name" maxlength="20" placeholder="이름 입력">
+    <button id="go">결과 확인하기</button>
+    <p class="msg" id="msg" role="alert"></p>
+  </form>
+
+  <section id="result" class="hidden" aria-live="polite">
+    <div class="icon" id="icon"></div>
+    <p class="who" id="who"></p>
+    <p class="verdict" id="verdict"></p>
+    <p class="note" id="note"></p>
+    <button id="again" class="hidden">🎆 폭죽 한 번 더</button>
+    <button id="back" class="ghost">처음으로</button>
+  </section>
+</main>
+<canvas id="fx" aria-hidden="true"></canvas>
+
+<script>
+/* 암호화된 명단 (학번과 이름이 모두 맞아야 해당 결과만 풀립니다) */
+const DB={"salt": "4TDrMv18eZlkgrAGObPj1g==", "iter": 200000, "records": {"rZb8O5NMM5UYTTAJEVCwj/EB/Mi+PxMNSzr3DXdM7FM=": ["/FFL/ljL9rbyxPSs", "3eikAU1+fZVSyLtNis5KBSJqOD2V3mPsrRlE7tdX147pFfzpTGesKyy/HheDkI1c"], "x1MwTMZLqMePcJ6LWsFWI3XPx2dq4LZNwcw49OfC3Lc=": ["iQC/k9M7cvfMx6mm", "Bi8GzWAVCuTmoNAD3Ne7R1f054utiiYuYr5Zj99wPX9BmpSfh4j7aX6vhgWu4Mye"]}};
+const $=id=>document.getElementById(id);
+const bytes=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
+const b64=a=>btoa(String.fromCharCode(...a));
+
+async function lookup(id,name){
+  const base=await crypto.subtle.importKey('raw',new TextEncoder().encode(id+'|'+name),'PBKDF2',false,['deriveBits']);
+  const bits=new Uint8Array(await crypto.subtle.deriveBits({name:'PBKDF2',hash:'SHA-256',salt:bytes(DB.salt),iterations:DB.iter},base,512));
+  const rec=DB.records[b64(bits.slice(0,32))];
+  if(!rec) return null;
+  const key=await crypto.subtle.importKey('raw',bits.slice(32),'AES-GCM',false,['decrypt']);
+  const plain=await crypto.subtle.decrypt({name:'AES-GCM',iv:bytes(rec[0])},key,bytes(rec[1]));
+  return new TextDecoder().decode(plain).trim();
+}
+
+function show(name,id,status){
+  const pass=status==='합격', fail=status==='불합격';
+  $('result').className=pass?'pass':'fail';
+  $('icon').textContent=pass?'🎉':fail?'🌱':'📋';
+  $('who').textContent=id+' '+name+' 학생';
+  $('verdict').textContent=status;
+  $('note').textContent=pass?'축하합니다! 그동안의 노력이 빛났어요.':fail?'아쉽지만 이번에는 함께하지 못하게 되었어요. 도전한 마음을 응원합니다.':'자세한 내용은 담당 선생님께 문의해 주세요.';
+  $('again').classList.toggle('hidden',!pass);
+  $('form').classList.add('hidden'); $('sub').classList.add('hidden');
+  if(pass){fireworks(); if(navigator.vibrate) navigator.vibrate([80,60,160]);}
+}
+
+$('form').onsubmit=async e=>{
+  e.preventDefault();
+  const id=$('sid').value.trim(), name=$('name').value.replace(/\s/g,'').normalize('NFC');
+  $('msg').textContent='';
+  if(!/^\d{5}$/.test(id)) return void($('msg').textContent='학번 5자리를 숫자로 입력해 주세요.');
+  if(!name) return void($('msg').textContent='이름을 입력해 주세요.');
+  if(!window.crypto||!crypto.subtle) return void($('msg').textContent='이 방식으로는 열 수 없어요. https 주소 또는 최신 크롬·사파리에서 열어 주세요.');
+  $('go').disabled=true; $('go').textContent='확인하는 중…';
+  try{
+    const status=await lookup(id,name);
+    if(status===null) $('msg').textContent='일치하는 정보가 없어요. 학번과 이름을 다시 확인해 주세요.';
+    else{document.activeElement.blur(); show(name,id,status);}
+  }catch(err){$('msg').textContent='확인 중 문제가 생겼어요. 다시 시도해 주세요.';}
+  $('go').disabled=false; $('go').textContent='결과 확인하기';
+};
+$('back').onclick=()=>{
+  stop(); $('form').reset(); $('result').className='hidden';
+  $('form').classList.remove('hidden'); $('sub').classList.remove('hidden');
+};
+$('again').onclick=()=>fireworks();
+
+/* ── 폭죽 ── */
+const cv=$('fx'), cx=cv.getContext('2d');
+let parts=[], timers=[], raf=0, last=0;
+function fit(){const r=Math.min(devicePixelRatio||1,2);cv.width=innerWidth*r;cv.height=innerHeight*r;cx.setTransform(r,0,0,r,0,0);}
+addEventListener('resize',fit); fit();
+const calm=matchMedia('(prefers-reduced-motion: reduce)').matches;
+function burst(x,y){
+  const hue=Math.random()*360, n=calm?30:90;
+  for(let i=0;i<n;i++){
+    const a=Math.PI*2*i/n+Math.random()*.2, s=Math.random()*5+1.5;
+    parts.push({x,y,vx:Math.cos(a)*s,vy:Math.sin(a)*s,life:1,fade:.008+Math.random()*.01,c:`hsl(${hue+Math.random()*40},100%,${60+Math.random()*20}%)`,size:2.6,drag:.965,g:.06});
+  }
+}
+function confetti(){
+  for(let i=0;i<(calm?30:120);i++)
+    parts.push({x:Math.random()*innerWidth,y:-Math.random()*innerHeight*.6,vx:Math.random()*2-1,vy:Math.random()*2+2,life:1,fade:.003,c:`hsl(${Math.random()*360},90%,65%)`,size:7,drag:.995,g:.03,flat:true,rot:Math.random()*6});
+}
+function stop(){timers.forEach(clearTimeout);timers=[];parts=[];cancelAnimationFrame(raf);raf=0;cx.clearRect(0,0,innerWidth,innerHeight);}
+function fireworks(){
+  stop(); confetti();
+  const count=calm?3:14;
+  for(let i=0;i<count;i++) timers.push(setTimeout(()=>{
+    burst(innerWidth*(.12+Math.random()*.76),innerHeight*(.1+Math.random()*.45));
+    if(!raf){last=performance.now();raf=requestAnimationFrame(tick);}
+  },i*330));
+  last=performance.now(); raf=requestAnimationFrame(tick);
+}
+function tick(now){
+  const k=Math.min((now-last)/16.7,3); last=now;
+  cx.clearRect(0,0,innerWidth,innerHeight);
+  parts=parts.filter(p=>(p.life-=p.fade*k)>0 && p.y<innerHeight+40);
+  for(const p of parts){
+    p.vx*=Math.pow(p.drag,k); p.vy=p.vy*Math.pow(p.drag,k)+p.g*k; p.x+=p.vx*k; p.y+=p.vy*k;
+    cx.globalAlpha=Math.min(1,p.life*1.4); cx.fillStyle=p.c;
+    if(p.flat){p.rot+=.12*k;cx.fillRect(p.x,p.y,p.size,p.size*Math.abs(Math.sin(p.rot))+1);}
+    else{cx.beginPath();cx.arc(p.x,p.y,p.size*p.life+.4,0,7);cx.fill();}
+  }
+  cx.globalAlpha=1;
+  raf=parts.length?requestAnimationFrame(tick):0;
+}
+</script>
+</body>
+</html>
